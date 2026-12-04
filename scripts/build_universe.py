@@ -3,14 +3,14 @@
 No history calls are made here; fund detail loads one selected scheme's daily history on demand.
 """
 from __future__ import annotations
-import base64, datetime as dt, gzip, json, math, os, re, urllib.request
+import base64, datetime as dt, gzip, http.client, json, math, os, re, time, urllib.error, urllib.request
 from collections import Counter
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 BASE=os.getenv('MFAPI_BASE','https://api.mfapi.in').rstrip('/')
 OUT=Path(os.getenv('UNIVERSE_OUT','data/mf-universe.json'))
-TIMEOUT=int(os.getenv('HTTP_TIMEOUT','45'))
+TIMEOUT=max(120,int(os.getenv('HTTP_TIMEOUT','120')))
 FRESHNESS_DAYS=int(os.getenv('ACTIVE_FRESHNESS_DAYS','7'))
 UA='Rupevia-MF-Universe/1.0 (+GitHub Actions)'
 BAD=('segregated portfolio','segregated port','side pocket','side-pocket')
@@ -19,9 +19,25 @@ MIN_SUPPORT_SHARE=float(os.getenv('DATE_SUPPORT_SHARE','0.05'))
 IST=ZoneInfo('Asia/Kolkata')
 
 def get_json(url:str):
-    req=urllib.request.Request(url,headers={'User-Agent':UA,'Accept':'application/json'})
-    with urllib.request.urlopen(req,timeout=TIMEOUT) as r:
-        return json.loads(r.read().decode('utf-8'))
+    # Four attempts total: initial request plus three retries on transient failures.
+    for attempt in range(4):
+        req=urllib.request.Request(url,headers={'User-Agent':UA,'Accept':'application/json'})
+        try:
+            with urllib.request.urlopen(req,timeout=TIMEOUT) as r:
+                return json.loads(r.read().decode('utf-8'))
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (408, 429) and not 500 <= exc.code <= 599:
+                raise
+            if attempt == 3:
+                raise
+            reason=f'HTTP {exc.code}'
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            if attempt == 3:
+                raise
+            reason=type(exc).__name__
+        delay=5 * (2 ** attempt)
+        print(f'MF universe download attempt {attempt+1}/4 failed ({reason}); retrying in {delay}s',flush=True)
+        time.sleep(delay)
 
 def dparse(v):
     try:return dt.datetime.strptime(str(v or '').strip(),'%d-%m-%Y').date()
