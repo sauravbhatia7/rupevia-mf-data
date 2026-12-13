@@ -2,8 +2,8 @@ name: Update MF snapshot
 
 on:
   schedule:
-    # Every 15 minutes during India's evening/overnight NAV publication window.
-    # UTC 14:00..23:45 + 00:00..03:45 = IST 19:30..09:15.
+    # Twice per hour during India's evening/overnight NAV publication window.
+    # Scheduled Actions may be delayed by GitHub.
     - cron: '7,37 0-3,14-23 * * *'
   workflow_dispatch:
   push:
@@ -26,12 +26,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Test NAV source safety
+        run: python -m unittest discover -s scripts -p test_nav_sources.py -v
 
       - name: Check whether AMFI mirror has a newer NAV date
         id: fresh
@@ -140,6 +143,12 @@ jobs:
           assert json.loads(gzip.decompress(base64.b64decode(up)))['fundCount']==u['fundCount']
           print('snapshot V4 strict OK:',x['sourceAsOf'],x['stats'],x['quality'])
           print('full universe OK:',u['sourceAsOf'],u['fundCount'],'funds /',u['amcCount'],'AMCs')
+          from collections import Counter
+          print('Published NAV date counts:',dict(Counter(f['navDate'] for b in x['categories'].values() for f in b['funds'])))
+          for b in x['categories'].values():
+              for f in b['funds']:
+                  if str(f['schemeCode'])=='127042':
+                      print('Verified sample:', f['schemeCode'], f['navDate'], f['nav'], 'returns', f['returns'])
           PY
 
       - name: Audit AMC logo coverage
@@ -172,7 +181,8 @@ jobs:
           retention-days: 2
 
       - name: Commit changed MF data
-        if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' || steps.fresh.outputs.refresh == 'true' }}
+        # Test branches generate artifacts only; never rebase them onto production.
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || steps.fresh.outputs.refresh == 'true') }}
         run: |
           git config user.name "rupevia-data-bot"
           git config user.email "actions@users.noreply.github.com"
