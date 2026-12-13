@@ -17,6 +17,7 @@ from collections import Counter
 from zoneinfo import ZoneInfo
 
 import update_snapshot as core
+from nav_sources import load_latest, guard_existing
 
 FRESHNESS_DAYS = 7
 RANK_BASELINE_VERSION = 1
@@ -196,6 +197,12 @@ def _previous_is_good(old: dict) -> bool:
 def main() -> int:
     core.AMFI_URL = core.MFAPI_BASE.rstrip('/') + '/mf/latest'
     core.parse_amfi = parse_latest
+    original_get = core.get
+    def dual_get(url, *args, **kwargs):
+        if url == core.AMFI_URL:
+            return json.dumps(load_latest(lambda: json.loads(original_get(url, *args, **kwargs).decode('utf-8')))).encode('utf-8')
+        return original_get(url, *args, **kwargs)
+    core.get = dual_get
 
     previous_bytes = core.OUT.read_bytes() if core.OUT.exists() else None
     try:
@@ -229,8 +236,10 @@ def main() -> int:
             if old_source and source < old_source:
                 raise RuntimeError(f'anti-downgrade: new {source} < previous good {old_source}')
 
+        if _previous_is_good(previous_snapshot):
+            guard_existing(previous_snapshot, snap)
         snap['sources'] = {
-            'latestNav': 'MFAPI /mf/latest (AMFI mirror)',
+            'latestNav': 'Official AMFI NAVAll.txt + MFAPI fallback',
             'history': 'MFAPI AMFI mirror',
             'mfapiBase': core.MFAPI_BASE,
         }

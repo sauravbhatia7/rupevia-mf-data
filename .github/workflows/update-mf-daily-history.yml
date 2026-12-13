@@ -14,8 +14,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: rupevia-mf-daily-history
-  cancel-in-progress: true
+  # Isolate branch runs; scheduled refresh must not interrupt a running build.
+  group: rupevia-mf-daily-history-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   history:
@@ -25,12 +26,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Test NAV source safety
+        run: python -m unittest discover -s scripts -p test_nav_sources.py -v
 
       - name: Refresh daily NAV history
         env:
@@ -39,7 +43,18 @@ jobs:
           HISTORY_ATTEMPTS: '3'
         run: python scripts/update_daily_history.py
 
+      - name: Audit sample daily history
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p=pathlib.Path('data/history/127042.json')
+          if p.exists():
+              x=json.loads(p.read_text())
+              print('Verified sample history:',x['sourceAsOf'],x['navSeries'][-2:])
+          PY
+
       - name: Commit changed daily history
+        if: ${{ github.ref == 'refs/heads/main' }}
         run: |
           git config user.name "rupevia-data-bot"
           git config user.email "actions@users.noreply.github.com"

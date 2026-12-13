@@ -4,6 +4,7 @@ import concurrent.futures as cf
 import datetime as dt
 import json, math, os, re, time, urllib.request
 from pathlib import Path
+from nav_sources import aligned_points
 
 SNAP=Path(os.getenv('SNAPSHOT_OUT','data/mf-snapshot.json'))
 MFAPI=os.getenv('MFAPI_BASE','https://api.mfapi.in').rstrip('/')
@@ -69,7 +70,7 @@ def enrich_one(f):
             d=dt.datetime.strptime(str(x.get('date') or ''),'%d-%m-%Y').date();n=float(x.get('nav') or 0)
             if n>0:pts.append((d,n))
         except:pass
-    pts=sorted(set(pts))
+    pts=aligned_points(pts, f['navDate'], f['nav'])
     if len(pts)<2:raise RuntimeError('insufficient full history')
     latest_d,latest_nav=pts[-1];returns={}
     # Some legacy AMFI series contain a face-value / NAV-denomination reset (for
@@ -173,7 +174,7 @@ def main():
     s['returnMethod']=dict(s.get('returnMethod') or {},**{
       '10Y+':'since-inception annualised CAGR; shown only when history exceeds 10 years',
       'Since Inception':'full-history inception return; annualised CAGR for history >=1 year, absolute return for newer funds'})
-    s['enrichment']={'fullHistory':'MFAPI AMFI mirror','ter':'AMFI official TER API (best effort)','periodRankScope':'Rupevia published Top 30','truthfulMissingFields':'null','sinceInception':'full-history exact when NAV denomination is comparable; otherwise null'}
+    s['enrichment']={'fullHistory':'MFAPI history aligned to published scheme NAV','ter':'AMFI official TER API (best effort)','periodRankScope':'Rupevia published Top 30','truthfulMissingFields':'null','sinceInception':'full-history exact when NAV denomination is comparable; otherwise null'}
     s['quality']=dict(s.get('quality') or {},syntheticResearchFieldsRemoved=True,fullHistoryEnriched=len(funds)-len(failures),fullHistoryFailures=len(failures),sinceInceptionExact=True)
     s['enrichmentFailures']=failures[:50]
     SNAP.write_text(json.dumps(s,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')

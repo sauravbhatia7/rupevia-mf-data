@@ -4,6 +4,7 @@ import datetime as dt, json, math, os, time, urllib.request
 from collections import Counter
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from nav_sources import load_latest
 
 BASE=os.getenv('MFAPI_BASE','https://api.mfapi.in').rstrip('/')
 SNAP=Path(os.getenv('SNAPSHOT_OUT','data/mf-snapshot.json'))
@@ -49,7 +50,7 @@ def credible_feed_date(payload):
 def main():
     out=os.getenv('GITHUB_OUTPUT')
     try:
-        payload=get_json(BASE+'/mf/latest')
+        payload=load_latest(lambda: get_json(BASE+'/mf/latest'))
         feed,future_rows,threshold,today=credible_feed_date(payload)
         current=None
         if SNAP.exists():
