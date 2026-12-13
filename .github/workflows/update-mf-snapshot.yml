@@ -15,8 +15,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: rupevia-mf-snapshot
-  cancel-in-progress: true
+  # Isolate branch runs; scheduled refresh must not interrupt a running build.
+  group: rupevia-mf-snapshot-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:

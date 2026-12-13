@@ -14,8 +14,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: rupevia-mf-daily-history
-  cancel-in-progress: true
+  # Isolate branch runs; scheduled refresh must not interrupt a running build.
+  group: rupevia-mf-daily-history-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   history:
