@@ -7,6 +7,7 @@ import base64, datetime as dt, gzip, http.client, json, math, os, re, time, urll
 from collections import Counter
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from nav_sources import load_latest, guard_existing
 
 BASE=os.getenv('MFAPI_BASE','https://api.mfapi.in').rstrip('/')
 OUT=Path(os.getenv('UNIVERSE_OUT','data/mf-universe.json'))
@@ -84,7 +85,7 @@ def norm_name(v:str)->str:
     return re.sub(r'\s+',' ',re.sub(r'[^a-z0-9]+',' ',n)).strip()
 
 def main():
-    payload=get_json(BASE+'/mf/latest')
+    payload=load_latest(lambda: get_json(BASE+'/mf/latest'))
     if not isinstance(payload,list):raise RuntimeError('MFAPI /mf/latest did not return list')
     feed,future_rows,threshold=credible_feed_date(payload)
     min_date=feed-dt.timedelta(days=FRESHNESS_DAYS)
@@ -116,7 +117,9 @@ def main():
         if old is None or rv>ov: dedup[k]=r
     rows=sorted(dedup.values(),key=lambda r:(r['fundHouse'].lower(),r['name'].lower()))
     amcs=sorted({r['fundHouse'] for r in rows if r['fundHouse']})
-    doc={'schemaVersion':1,'generatedAt':dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00','Z'),'sourceAsOf':feed.isoformat(),'source':'MFAPI /mf/latest (AMFI mirror)','scope':'Active/recent open-ended Direct Growth schemes; full-search universe, not Rupevia ranking universe.','fundCount':len(rows),'amcCount':len(amcs),'amcs':amcs,'quality':{'dateSanityVersion':1,'credibleFeedAsOf':feed.isoformat(),'futureFeedRowsIgnored':future_rows,'dateSupportThreshold':threshold},'funds':rows}
+    doc={'schemaVersion':1,'generatedAt':dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00','Z'),'sourceAsOf':feed.isoformat(),'source':'Official AMFI NAVAll.txt + MFAPI fallback','scope':'Active/recent open-ended Direct Growth schemes; full-search universe, not Rupevia ranking universe.','fundCount':len(rows),'amcCount':len(amcs),'amcs':amcs,'quality':{'dateSanityVersion':1,'credibleFeedAsOf':feed.isoformat(),'futureFeedRowsIgnored':future_rows,'dateSupportThreshold':threshold},'funds':rows}
+    if OUT.exists():
+        guard_existing(json.loads(OUT.read_text(encoding='utf-8')), doc)
     OUT.parent.mkdir(parents=True,exist_ok=True)
     raw=(json.dumps(doc,ensure_ascii=False,separators=(',',':'))+'\n').encode('utf-8')
     OUT.write_bytes(raw)

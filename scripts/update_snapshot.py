@@ -154,7 +154,8 @@ def historical(row: dict) -> dict:
             if n > 0: pts.append((d, n))
         except Exception:
             pass
-    pts.sort()
+    from nav_sources import aligned_points
+    pts = aligned_points(pts, latest_d, row['latestNav'])
     if len(pts) < 10:
         raise RuntimeError("insufficient history")
     returns = {}
